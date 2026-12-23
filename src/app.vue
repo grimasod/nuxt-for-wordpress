@@ -74,14 +74,15 @@ useHead({
     : {}),
 })
 
-const setSlugFromParam = (slugParam: string | string[] | undefined) => {
-  if (slugParam !== undefined) {
-    const resolvedSlug = Array.isArray(slugParam) ? (slugParam[0] || 'home') : (slugParam || 'home')
-    pageStore.setCurrentSlug({ slug: resolvedSlug })
+const resolveSlugFromPath = (path: string): string => {
+  const trimmed = path.replace(/^\/+|\/+$/g, '')
+  if (!trimmed) {
+    return 'home'
   }
+  return trimmed.split('/')[0] || 'home'
 }
 
-setSlugFromParam(route.params.slug)
+pageStore.setCurrentSlug({ slug: resolveSlugFromPath(route.path) })
 
 if (import.meta.server) {
   await menuStore.fetchMenu({ apiBase: config.public.apiBase, apiKey: config.apiKey })
@@ -93,10 +94,10 @@ if (import.meta.server) {
 }
 
 watch(
-  () => route.params.slug,
-  (toSlug) => {
+  () => route.path,
+  (toPath) => {
     menuStore.closeMenu()
-    setSlugFromParam(toSlug)
+    pageStore.setCurrentSlug({ slug: resolveSlugFromPath(toPath) })
   },
 )
 </script>
