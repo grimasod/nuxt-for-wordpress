@@ -4,13 +4,10 @@
   </button>
 </template>
 
-<script setup>
-import SvgIcon from '@/components/SvgIcon.vue'
+<script setup lang="ts">
+import type { IconName } from '@/types/wordpress'
 
-const props = defineProps({
-  icon: {
-    type: String,
-    required: true
-  }
-})
+const props = defineProps<{
+  icon: IconName
+}>()
 </script>

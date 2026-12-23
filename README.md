@@ -1,47 +1,55 @@
 # Nuxt for WordPress
 
-An example of using Nuxt to generate a static frontend for a WordPress site.
+Static frontend generated with Nuxt 3 + TypeScript + Pinia + Tailwind CSS, backed by a headless WordPress REST API.
 
-It's cuztomized for a specific site, but many of the techniques can be applied generally.
+It is customized for `nazcasolution.com`, though the static-generation and WordPress REST patterns apply generally.
+
+## Requirements
+
+- Node.js `>= 22` (see `.nvmrc`)
+- `pnpm` (`>= 10` / `12.x`)
 
 ## Setup
 
-Make sure to install dependencies:
-
 ```bash
-# yarn
-yarn install
+pnpm install
 ```
 
-## Env
+## Environment Variables
+
+Copy `.env.example` to `.env` and fill in your values:
 
 ```bash
 NUXT_PUBLIC_API_BASE=https://example.com/wp-json/wp/v2/
-NUXT_API_KEY=ABCDEFGHIJKLMNOP
-NUXT_GTAG_CONFIG=G-1234567
+NUXT_API_KEY=your-wp-application-password
+NUXT_PUBLIC_GTAG_CONFIG=G-XXXXXXXXXX
 ```
 
-## Development Server
+## Development
 
-Start the development server on `http://localhost:3000`:
+Start the dev server on `http://localhost:3000`:
 
 ```bash
-# yarn
-yarn dev
+pnpm dev
 ```
 
-## Production
-
-Build the application for production:
+## Quality Checks
 
 ```bash
-# yarn
-yarn generate
+pnpm lint
+pnpm typecheck
 ```
 
-Locally preview production build:
+## Production (Static Generation)
+
+Generate the static site into `.output/public`:
 
 ```bash
-# yarn
-yarn preview
-````
+pnpm generate
+```
+
+Preview the generated build locally:
+
+```bash
+pnpm preview
+```

@@ -1,5 +1,7 @@
 <template>
-  <button @click="toggleSim" class="underline decoration-sky-200 hover:decoration-sky-400">The Simulation Experiment</button>
+  <button class="underline decoration-sky-200 hover:decoration-sky-400" @click="toggleSim">
+    The Simulation Experiment
+  </button>
   <ModalPopup v-show="isOpen" @close-modal="toggleSim">
     <iframe
       src="https://sim.nazcasolution.com/"
@@ -11,10 +13,9 @@
   </ModalPopup>
 </template>
 
-<script setup>
-import { ref } from 'vue'
-import ModalPopup from '@/components/ModalPopup.vue'
-
+<script setup lang="ts">
 const isOpen = ref(false)
-const toggleSim = () => isOpen.value = !isOpen.value
+const toggleSim = () => {
+  isOpen.value = !isOpen.value
+}
 </script>

@@ -12,7 +12,7 @@
     </nav>
 </template>
 
-<script setup>
+<script setup lang="ts">
 const menuStore = useMenuStore()
 </script>
 
