@@ -45,8 +45,9 @@ interface SplitScripts {
   inline: string[]
 }
 
-interface LoaderOverlay {
+interface ViewerOverlay {
   element: HTMLDivElement
+  startLoading: (label?: string) => void
   update: (percent: number, label?: string) => void
   fail: (message: string) => void
   remove: () => void
@@ -55,6 +56,7 @@ interface LoaderOverlay {
 const pageContent = ref('')
 const pageStore = usePageStore()
 const activeTimers: number[] = []
+let externalScriptsPromise: Promise<void> | null = null
 
 const loadExternalScript = (src: string): Promise<void> => {
   return new Promise((resolve, reject) => {
@@ -89,11 +91,38 @@ const getObject2VrPlayer = (playerName: string): Object2VrPlayerConstructor | nu
   return typeof candidate === 'function' ? (candidate as Object2VrPlayerConstructor) : null
 }
 
-const createLoaderOverlay = (): LoaderOverlay => {
+const createViewerOverlay = (onStart: () => void): ViewerOverlay => {
   const overlay = document.createElement('div')
-  overlay.setAttribute('role', 'status')
-  overlay.setAttribute('aria-live', 'polite')
-  overlay.className = 'absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded bg-zinc-100/95 p-6 text-center text-zinc-700 transition-opacity duration-300'
+  overlay.className = 'absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded border border-zinc-200 bg-zinc-100/95 p-6 text-center text-zinc-700 transition-opacity duration-300'
+
+  // Opt-in prompt state
+  const promptBox = document.createElement('div')
+  promptBox.className = 'flex max-w-sm flex-col items-center gap-3'
+
+  const title = document.createElement('p')
+  title.className = 'text-base font-semibold text-zinc-800 pb-0'
+  title.textContent = 'Interactive 3D Object VR Viewer'
+
+  const warning = document.createElement('p')
+  warning.className = 'text-sm text-zinc-600 pb-0'
+  warning.textContent = 'Large download: this 360° viewer streams high-resolution imagery and may take a minute or longer to load depending on your connection.'
+
+  const loadButton = document.createElement('button')
+  loadButton.type = 'button'
+  loadButton.className = 'mt-1 rounded bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2'
+  loadButton.textContent = 'Load Object VR Viewer'
+  loadButton.addEventListener('click', () => {
+    loadButton.disabled = true
+    onStart()
+  })
+
+  promptBox.append(title, warning, loadButton)
+
+  // Progress / loading state (hidden until user opts in)
+  const loadingBox = document.createElement('div')
+  loadingBox.setAttribute('role', 'status')
+  loadingBox.setAttribute('aria-live', 'polite')
+  loadingBox.className = 'hidden flex-col items-center justify-center gap-3'
 
   const spinner = document.createElement('div')
   spinner.className = 'h-10 w-10 animate-spin rounded-full border-4 border-zinc-300 border-t-sky-600'
@@ -113,10 +142,19 @@ const createLoaderOverlay = (): LoaderOverlay => {
   percentText.className = 'text-xs text-zinc-500 tabular-nums'
   percentText.textContent = '0%'
 
-  overlay.append(spinner, label, barTrack, percentText)
+  loadingBox.append(spinner, label, barTrack, percentText)
+  overlay.append(promptBox, loadingBox)
 
   return {
     element: overlay,
+    startLoading(text?: string) {
+      promptBox.classList.add('hidden')
+      loadingBox.classList.remove('hidden')
+      loadingBox.classList.add('flex')
+      if (text) {
+        label.textContent = text
+      }
+    },
     update(percent: number, text?: string) {
       const clamped = Math.max(0, Math.min(100, Math.round(percent)))
       barFill.style.width = `${clamped}%`
@@ -126,6 +164,9 @@ const createLoaderOverlay = (): LoaderOverlay => {
       }
     },
     fail(message: string) {
+      promptBox.classList.add('hidden')
+      loadingBox.classList.remove('hidden')
+      loadingBox.classList.add('flex')
       spinner.classList.add('hidden')
       barTrack.classList.add('hidden')
       percentText.classList.add('hidden')
@@ -188,13 +229,57 @@ const setupPage = async () => {
     toRemove.parentNode?.removeChild(toRemove)
   }
 
-  // Render text content immediately so users see the page + loaders right away
+  // Render text content immediately without downloading heavy Object2VR assets yet
   pageContent.value = tempDoc.body.innerHTML
 
   await nextTick()
 
-  // Mount container wrappers and loaders before fetching heavy external scripts & images
-  const loaders = new Map<string, LoaderOverlay>()
+  const ensureExternalScriptsLoaded = (): Promise<void> => {
+    if (!externalScriptsPromise) {
+      externalScriptsPromise = toAddExternal.length > 0
+        ? Promise.all(toAddExternal.map(src => loadExternalScript(src))).then(() => undefined)
+        : Promise.resolve()
+    }
+    return externalScriptsPromise
+  }
+
+  const startViewer = async (config: Object2VrConfig, overlay: ViewerOverlay) => {
+    overlay.startLoading('Loading Object VR scripts...')
+
+    try {
+      await ensureExternalScriptsLoaded()
+    } catch (err) {
+      console.error('Failed to load Object2VR scripts', err)
+      externalScriptsPromise = null
+      overlay.fail('Unable to load Object VR viewer. Please refresh to try again.')
+      return
+    }
+
+    const Object2VrPlayer = getObject2VrPlayer(config.player)
+    if (!Object2VrPlayer) {
+      overlay.fail('Object VR viewer unavailable.')
+      return
+    }
+
+    overlay.update(5, 'Loading Object VR imagery (large download)...')
+    const obj = new Object2VrPlayer(config.name)
+    obj.readConfigUrl(config.url)
+
+    const pollId = window.setInterval(() => {
+      const rawProgress = typeof obj.getPercentLoaded === 'function' ? obj.getPercentLoaded() : 0
+      const percent = rawProgress <= 1 ? rawProgress * 100 : rawProgress
+      if (obj.isLoaded || percent >= 100) {
+        window.clearInterval(pollId)
+        overlay.update(100, 'Ready')
+        overlay.remove()
+      } else if (percent > 0) {
+        overlay.update(percent, 'Loading Object VR imagery...')
+      }
+    }, 150)
+    activeTimers.push(pollId)
+  }
+
+  // Mount opt-in cards over each Object2VR container
   for (const config of object2vrConfigs) {
     const object2vrContainer = document.getElementById(config.name)
     if (object2vrContainer && object2vrContainer.parentNode) {
@@ -207,50 +292,11 @@ const setupPage = async () => {
       object2vrContainer.classList.add('w-full', 'h-full')
       stage.appendChild(object2vrContainer)
 
-      const loader = createLoaderOverlay()
-      stage.appendChild(loader.element)
+      const overlay = createViewerOverlay(() => {
+        void startViewer(config, overlay)
+      })
+      stage.appendChild(overlay.element)
       wrapper.appendChild(stage)
-      loaders.set(config.name, loader)
-    }
-  }
-
-  try {
-    if (toAddExternal.length > 0) {
-      await Promise.all(toAddExternal.map(src => loadExternalScript(src)))
-    }
-  } catch (err) {
-    console.error('Failed to load Object2VR scripts', err)
-    for (const loader of loaders.values()) {
-      loader.fail('Unable to load Object VR viewer. Please refresh to try again.')
-    }
-    return
-  }
-
-  for (const config of object2vrConfigs) {
-    const loader = loaders.get(config.name)
-    const Object2VrPlayer = getObject2VrPlayer(config.player)
-    if (!Object2VrPlayer) {
-      loader?.fail('Object VR viewer unavailable.')
-      continue
-    }
-
-    const obj = new Object2VrPlayer(config.name)
-    obj.readConfigUrl(config.url)
-
-    if (loader) {
-      loader.update(5, 'Loading Object VR imagery (large file)...')
-      const pollId = window.setInterval(() => {
-        const rawProgress = typeof obj.getPercentLoaded === 'function' ? obj.getPercentLoaded() : 0
-        const percent = rawProgress <= 1 ? rawProgress * 100 : rawProgress
-        if (obj.isLoaded || percent >= 100) {
-          window.clearInterval(pollId)
-          loader.update(100, 'Ready')
-          loader.remove()
-        } else if (percent > 0) {
-          loader.update(percent, 'Loading Object VR imagery...')
-        }
-      }, 150)
-      activeTimers.push(pollId)
     }
   }
 }
